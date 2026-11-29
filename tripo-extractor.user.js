@@ -1,7 +1,8 @@
+
 // ==UserScript==
 // @name         Tripo 3D Extractor + Viewer ID
 // @namespace    http://tampermonkey.net/
-// @version      4.1
+// @version      4.2
 // @description  Extractor model GLB Tripo dengan UI monochrome glassmorphism
 // @match        https://studio.tripo3d.ai/*
 // @run-at       document-start
@@ -40,6 +41,7 @@
     let detailsEl = null;
     let btnViewer = null;
     let btnDownload = null;
+    let nameInput = null;
     let minimized = false;
 
     const originalFetch = window.fetch;
@@ -93,6 +95,24 @@
         }
     }
 
+    function getDisplayName(model) {
+        if (!model) return 'model_tripo';
+
+        return model.customName?.trim() || getFilename(model.url);
+    }
+
+    function getDownloadFilename(model) {
+        let name = getDisplayName(model);
+
+        // Hilangkan ekstensi GLB jika user sudah menambahkannya
+        name = name.replace(/\.glb$/i, '');
+
+        // Hilangkan karakter yang tidak valid untuk nama file
+        name = name.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
+
+        return `${name || 'model_tripo'}.glb`;
+    }
+
     function getTypeName(type) {
         const names = {
             pbr: 'PBR MODEL',
@@ -130,6 +150,46 @@
     }
 
     // ==========================================
+    // PENAMAAN MODEL
+    // ==========================================
+
+    function saveModelName() {
+        const model = getCurrentModel();
+
+        if (!model || !nameInput) return;
+
+        const name = nameInput.value.trim();
+
+        if (!name) {
+            setStatus('Nama model tidak boleh kosong.', 'error');
+            nameInput.focus();
+            return;
+        }
+
+        model.customName = name;
+
+        refreshUI();
+
+        // Pastikan model yang sedang diedit tetap terpilih
+        listEl.value = model.url;
+
+        updateDetails();
+
+        setStatus(`Nama model berhasil disimpan: ${name}`, 'success');
+    }
+
+    function syncNameInput() {
+        const model = getCurrentModel();
+
+        if (!nameInput) return;
+
+        nameInput.value = model?.customName || '';
+        nameInput.placeholder = model
+            ? 'Masukkan nama model...'
+            : 'Belum ada model';
+    }
+
+    // ==========================================
     // PENANGKAPAN MODEL
     // ==========================================
 
@@ -152,7 +212,8 @@
             url,
             kind,
             source,
-            time: Date.now()
+            time: Date.now(),
+            customName: ''
         });
 
         refreshUI();
@@ -329,6 +390,9 @@
 
         detailsEl.style.display = 'block';
 
+        detailsEl.querySelector('.te-detail-custom-name').textContent =
+            model.customName || 'Belum diberi nama';
+
         detailsEl.querySelector('.te-detail-name').textContent =
             getFilename(model.url);
 
@@ -362,7 +426,7 @@
 
             option.value = model.url;
             option.textContent =
-                `${index + 1}. ${getFilename(model.url)}`;
+                `${index + 1}. ${getDisplayName(model)}`;
 
             listEl.appendChild(option);
         });
@@ -384,9 +448,13 @@
 
         listEl.style.display = hasModels ? 'block' : 'none';
 
+        panel.querySelector('.te-name-section').style.display =
+            hasModels ? 'block' : 'none';
+
         btnViewer.style.display = hasModels ? 'block' : 'none';
         btnDownload.style.display = hasModels ? 'block' : 'none';
 
+        syncNameInput();
         updateDetails();
     }
 
@@ -447,7 +515,7 @@
             const anchor = document.createElement('a');
 
             anchor.href = objectUrl;
-            anchor.download = getFilename(model.url);
+            anchor.download = getDownloadFilename(model);
 
             document.body.appendChild(anchor);
             anchor.click();
@@ -517,8 +585,15 @@
         header.addEventListener('pointermove', event => {
             if (!dragging) return;
 
-            const maxLeft = Math.max(0, window.innerWidth - panel.offsetWidth);
-            const maxTop = Math.max(0, window.innerHeight - panel.offsetHeight);
+            const maxLeft = Math.max(
+                0,
+                window.innerWidth - panel.offsetWidth
+            );
+
+            const maxTop = Math.max(
+                0,
+                window.innerHeight - panel.offsetHeight
+            );
 
             const left = Math.max(
                 0,
@@ -545,13 +620,17 @@
             const rect = panel.getBoundingClientRect();
 
             panel.style.left = `${
-                Math.max(0, Math.min(rect.left,
-                    window.innerWidth - panel.offsetWidth))
+                Math.max(0, Math.min(
+                    rect.left,
+                    window.innerWidth - panel.offsetWidth
+                ))
             }px`;
 
             panel.style.top = `${
-                Math.max(0, Math.min(rect.top,
-                    window.innerHeight - panel.offsetHeight))
+                Math.max(0, Math.min(
+                    rect.top,
+                    window.innerHeight - panel.offsetHeight
+                ))
             }px`;
         });
     }
@@ -579,7 +658,7 @@
                 </div>
 
                 <div class="te-header-actions">
-                    <span class="te-version">V4.1</span>
+                    <span class="te-version">V4.2</span>
                     <button class="te-minimize" title="Minimalkan">−</button>
                 </div>
             </div>
@@ -603,6 +682,21 @@
 
                 <select class="te-select" style="display:none"></select>
 
+                <div class="te-name-section" style="display:none">
+                    <label class="te-name-label">NAMA MODEL</label>
+
+                    <div class="te-name-row">
+                        <input
+                            class="te-name-input"
+                            type="text"
+                            maxlength="100"
+                            placeholder="Masukkan nama model..."
+                        />
+
+                        <button class="te-name-save">Simpan</button>
+                    </div>
+                </div>
+
                 <details class="te-details" style="display:none">
                     <summary>
                         <span>Detail Model</span>
@@ -612,7 +706,12 @@
                     <div class="te-detail-content">
 
                         <div class="te-field">
-                            <span>Nama File</span>
+                            <span>Nama Custom</span>
+                            <strong class="te-detail-custom-name"></strong>
+                        </div>
+
+                        <div class="te-field">
+                            <span>Nama File Asli</span>
                             <strong class="te-detail-name"></strong>
                         </div>
 
@@ -675,8 +774,6 @@
                 --te-fg: #E7E7E7;
                 --te-muted: rgba(231,231,231,.55);
                 --te-border: rgba(231,231,231,.15);
-                --te-surface: rgba(231,231,231,.055);
-                --te-surface-hover: rgba(231,231,231,.11);
 
                 position: fixed;
                 right: 24px;
@@ -736,14 +833,11 @@
                 width: 36px;
                 height: 36px;
                 border-radius: 10px;
-
                 display: grid;
                 place-items: center;
-
                 font-size: 17px;
                 font-weight: 800;
                 color: #1E1E1E;
-
                 background: #E7E7E7;
             }
 
@@ -813,7 +907,6 @@
                 justify-content: space-between;
                 align-items: center;
                 margin-bottom: 12px;
-
                 font-size: 9px;
                 letter-spacing: 1.4px;
                 font-weight: 700;
@@ -907,6 +1000,64 @@
                 background: #1E1E1E;
             }
 
+            /* CUSTOM NAME */
+
+            #${CONFIG.panelId} .te-name-section {
+                margin-bottom: 12px;
+            }
+
+            #${CONFIG.panelId} .te-name-label {
+                display: block;
+                margin-bottom: 7px;
+                color: rgba(231,231,231,.55);
+                font-size: 9px;
+                font-weight: 700;
+                letter-spacing: 1.2px;
+            }
+
+            #${CONFIG.panelId} .te-name-row {
+                display: flex;
+                gap: 7px;
+            }
+
+            #${CONFIG.panelId} .te-name-input {
+                flex: 1;
+                min-width: 0;
+                padding: 10px;
+                border-radius: 8px;
+                border: 1px solid rgba(231,231,231,.15);
+                outline: none;
+                background: rgba(231,231,231,.06);
+                color: #E7E7E7;
+                font-family: inherit;
+                font-size: 10px;
+                user-select: text;
+            }
+
+            #${CONFIG.panelId} .te-name-input:focus {
+                border-color: rgba(231,231,231,.5);
+            }
+
+            #${CONFIG.panelId} .te-name-input::placeholder {
+                color: rgba(231,231,231,.35);
+            }
+
+            #${CONFIG.panelId} .te-name-save {
+                padding: 0 12px;
+                border: 1px solid #E7E7E7;
+                border-radius: 8px;
+                background: #E7E7E7;
+                color: #1E1E1E;
+                font-size: 10px;
+                font-weight: 700;
+            }
+
+            #${CONFIG.panelId} .te-name-save:hover {
+                background: #FFFFFF;
+            }
+
+            /* MODEL DETAILS */
+
             #${CONFIG.panelId} .te-details {
                 margin-bottom: 12px;
                 border: 1px solid var(--te-border);
@@ -978,6 +1129,8 @@
                 overflow-y: auto;
             }
 
+            /* ACTIONS */
+
             #${CONFIG.panelId} .te-actions {
                 display: flex;
                 gap: 8px;
@@ -1002,6 +1155,8 @@
             #${CONFIG.panelId} .te-download:hover:not(:disabled) {
                 background: rgba(231,231,231,.15);
             }
+
+            /* STATUS */
 
             #${CONFIG.panelId} .te-status {
                 display: flex;
@@ -1071,6 +1226,7 @@
 
         btnViewer = panel.querySelector('.te-viewer');
         btnDownload = panel.querySelector('.te-download');
+        nameInput = panel.querySelector('.te-name-input');
 
         // ======================================
         // EVENT
@@ -1081,7 +1237,22 @@
             scanPage
         );
 
-        listEl.addEventListener('change', updateDetails);
+        listEl.addEventListener('change', () => {
+            syncNameInput();
+            updateDetails();
+        });
+
+        panel.querySelector('.te-name-save').addEventListener(
+            'click',
+            saveModelName
+        );
+
+        nameInput.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                saveModelName();
+            }
+        });
 
         btnViewer.addEventListener('click', openViewer);
         btnDownload.addEventListener('click', downloadModel);
