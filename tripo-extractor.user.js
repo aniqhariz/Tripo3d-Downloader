@@ -1,9 +1,8 @@
-
 // ==UserScript==
 // @name         Tripo 3D Extractor + Viewer ID
 // @namespace    http://tampermonkey.net/
-// @version      4.0
-// @description  Extractor model GLB Tripo dengan UI glassmorphism
+// @version      4.1
+// @description  Extractor model GLB Tripo dengan UI monochrome glassmorphism
 // @match        https://studio.tripo3d.ai/*
 // @run-at       document-start
 // @grant        none
@@ -41,7 +40,6 @@
     let detailsEl = null;
     let btnViewer = null;
     let btnDownload = null;
-    let contentEl = null;
     let minimized = false;
 
     const originalFetch = window.fetch;
@@ -122,10 +120,10 @@
         statusEl.textContent = message;
 
         const colors = {
-            normal: '#b9c3d4',
-            success: '#86efac',
-            error: '#fca5a5',
-            loading: '#c4b5fd'
+            normal: '#E7E7E7',
+            success: '#E7E7E7',
+            error: '#E7E7E7',
+            loading: '#E7E7E7'
         };
 
         statusEl.style.color = colors[type] || colors.normal;
@@ -379,11 +377,10 @@
         btnViewer.disabled = !hasModels;
         btnDownload.disabled = !hasModels;
 
-        const countEl = panel.querySelector('.te-count');
-        countEl.textContent = all.length;
+        panel.querySelector('.te-count').textContent = all.length;
 
-        const emptyEl = panel.querySelector('.te-empty');
-        emptyEl.style.display = hasModels ? 'none' : 'block';
+        panel.querySelector('.te-empty').style.display =
+            hasModels ? 'none' : 'block';
 
         listEl.style.display = hasModels ? 'block' : 'none';
 
@@ -520,8 +517,8 @@
         header.addEventListener('pointermove', event => {
             if (!dragging) return;
 
-            const maxLeft = window.innerWidth - panel.offsetWidth;
-            const maxTop = window.innerHeight - panel.offsetHeight;
+            const maxLeft = Math.max(0, window.innerWidth - panel.offsetWidth);
+            const maxTop = Math.max(0, window.innerHeight - panel.offsetHeight);
 
             const left = Math.max(
                 0,
@@ -565,7 +562,6 @@
 
     function buildUI() {
         if (!document.body) return;
-
         if (document.getElementById(CONFIG.panelId)) return;
 
         panel = document.createElement('div');
@@ -583,7 +579,7 @@
                 </div>
 
                 <div class="te-header-actions">
-                    <span class="te-version">V4.0</span>
+                    <span class="te-version">V4.1</span>
                     <button class="te-minimize" title="Minimalkan">−</button>
                 </div>
             </div>
@@ -668,13 +664,20 @@
         `;
 
         // ======================================
-        // STYLE
+        // STYLE MONOCHROME GLASS
         // ======================================
 
         const style = document.createElement('style');
 
         style.textContent = `
             #${CONFIG.panelId} {
+                --te-bg: #1E1E1E;
+                --te-fg: #E7E7E7;
+                --te-muted: rgba(231,231,231,.55);
+                --te-border: rgba(231,231,231,.15);
+                --te-surface: rgba(231,231,231,.055);
+                --te-surface-hover: rgba(231,231,231,.11);
+
                 position: fixed;
                 right: 24px;
                 bottom: 24px;
@@ -682,18 +685,18 @@
                 max-width: calc(100vw - 28px);
                 z-index: 2147483647;
 
-                color: #f4f4f8;
-                background: rgba(20, 21, 29, 0.78);
+                color: var(--te-fg);
+                background: rgba(30,30,30,.78);
 
-                border: 1px solid rgba(255,255,255,0.13);
-                border-radius: 18px;
+                border: 1px solid var(--te-border);
+                border-radius: 16px;
 
                 box-shadow:
-                    0 20px 60px rgba(0,0,0,0.35),
-                    inset 0 1px 0 rgba(255,255,255,0.07);
+                    0 18px 55px rgba(0,0,0,.30),
+                    inset 0 1px 0 rgba(231,231,231,.07);
 
-                backdrop-filter: blur(24px) saturate(150%);
-                -webkit-backdrop-filter: blur(24px) saturate(150%);
+                backdrop-filter: blur(24px) saturate(120%);
+                -webkit-backdrop-filter: blur(24px) saturate(120%);
 
                 font-family: Inter, -apple-system, BlinkMacSystemFont,
                     "Segoe UI", sans-serif;
@@ -715,7 +718,7 @@
                 align-items: center;
                 padding: 15px 16px;
                 cursor: grab;
-                border-bottom: 1px solid rgba(255,255,255,0.08);
+                border-bottom: 1px solid rgba(231,231,231,.09);
                 touch-action: none;
             }
 
@@ -732,30 +735,30 @@
             #${CONFIG.panelId} .te-logo {
                 width: 36px;
                 height: 36px;
-                border-radius: 11px;
+                border-radius: 10px;
 
                 display: grid;
                 place-items: center;
 
-                font-size: 18px;
+                font-size: 17px;
                 font-weight: 800;
-                color: white;
+                color: #1E1E1E;
 
-                background: linear-gradient(135deg,#8b7cff,#6252dc);
-                box-shadow: 0 4px 15px rgba(110,90,255,.3);
+                background: #E7E7E7;
             }
 
             #${CONFIG.panelId} .te-title {
                 font-size: 13px;
                 font-weight: 700;
                 letter-spacing: .1px;
+                color: #E7E7E7;
             }
 
             #${CONFIG.panelId} .te-subtitle {
                 margin-top: 3px;
                 font-size: 9px;
                 letter-spacing: 1.4px;
-                color: #888da4;
+                color: rgba(231,231,231,.48);
             }
 
             #${CONFIG.panelId} .te-header-actions {
@@ -766,8 +769,9 @@
 
             #${CONFIG.panelId} .te-version {
                 font-size: 9px;
-                color: #aaa2ff;
-                background: rgba(139,124,255,.13);
+                color: #E7E7E7;
+                background: rgba(231,231,231,.09);
+                border: 1px solid rgba(231,231,231,.1);
                 padding: 5px 7px;
                 border-radius: 6px;
             }
@@ -775,26 +779,29 @@
             #${CONFIG.panelId} button {
                 font-family: inherit;
                 cursor: pointer;
-                transition: .2s ease;
+                transition: background .2s ease,
+                    transform .2s ease,
+                    opacity .2s ease;
             }
 
             #${CONFIG.panelId} button:disabled {
-                opacity: .4;
+                opacity: .35;
                 cursor: not-allowed;
+                transform: none;
             }
 
             #${CONFIG.panelId} .te-minimize {
                 width: 27px;
                 height: 27px;
-                border-radius: 8px;
-                color: #ddd;
-                background: rgba(255,255,255,.08);
-                border: 1px solid rgba(255,255,255,.08);
+                border-radius: 7px;
+                color: #E7E7E7;
+                background: rgba(231,231,231,.07);
+                border: 1px solid var(--te-border);
                 font-size: 17px;
             }
 
             #${CONFIG.panelId} .te-minimize:hover {
-                background: rgba(255,255,255,.17);
+                background: rgba(231,231,231,.16);
             }
 
             #${CONFIG.panelId} .te-content {
@@ -810,61 +817,67 @@
                 font-size: 9px;
                 letter-spacing: 1.4px;
                 font-weight: 700;
-                color: #9295aa;
+                color: rgba(231,231,231,.57);
             }
 
             #${CONFIG.panelId} .te-count {
                 padding: 4px 8px;
                 border-radius: 20px;
-                color: #c4b5fd;
-                background: rgba(139,124,255,.15);
+                color: #1E1E1E;
+                background: #E7E7E7;
                 font-size: 10px;
+                font-weight: 700;
             }
 
             #${CONFIG.panelId} .te-empty {
                 padding: 20px 10px;
                 text-align: center;
-                border: 1px dashed rgba(255,255,255,.13);
-                border-radius: 12px;
-                color: #c2c3d0;
+                border: 1px dashed rgba(231,231,231,.18);
+                border-radius: 11px;
+                color: #E7E7E7;
                 font-size: 11px;
                 margin-bottom: 12px;
+                background: rgba(231,231,231,.025);
             }
 
             #${CONFIG.panelId} .te-empty-icon {
                 font-size: 25px;
-                color: #9183ff;
+                color: rgba(231,231,231,.75);
                 margin-bottom: 7px;
             }
 
             #${CONFIG.panelId} .te-empty small {
                 display: block;
-                color: #777c91;
+                color: rgba(231,231,231,.45);
                 margin-top: 6px;
                 font-size: 10px;
             }
 
             #${CONFIG.panelId} .te-button {
                 width: 100%;
-                border: 1px solid rgba(255,255,255,.09);
-                border-radius: 10px;
+                border: 1px solid var(--te-border);
+                border-radius: 9px;
                 padding: 11px;
                 font-size: 11px;
                 font-weight: 650;
-                color: white;
-                background: rgba(255,255,255,.07);
+                color: #E7E7E7;
+                background: rgba(231,231,231,.07);
             }
 
             #${CONFIG.panelId} .te-button:hover:not(:disabled) {
-                filter: brightness(1.2);
+                background: rgba(231,231,231,.14);
                 transform: translateY(-1px);
             }
 
             #${CONFIG.panelId} .te-scan {
-                background: linear-gradient(110deg,#7463ee,#6554d5);
-                border-color: rgba(255,255,255,.13);
-                box-shadow: 0 5px 17px rgba(105,84,220,.2);
+                color: #1E1E1E;
+                background: #E7E7E7;
+                border-color: #E7E7E7;
                 margin-bottom: 12px;
+            }
+
+            #${CONFIG.panelId} .te-scan:hover:not(:disabled) {
+                background: #FFFFFF;
             }
 
             #${CONFIG.panelId} .te-scan span {
@@ -876,25 +889,29 @@
                 width: 100%;
                 padding: 11px;
                 margin-bottom: 10px;
-                border: 1px solid rgba(255,255,255,.12);
+                border: 1px solid var(--te-border);
                 border-radius: 9px;
                 outline: none;
-                color: #f3f2ff;
-                background: rgba(255,255,255,.07);
+                color: #E7E7E7;
+                background: rgba(30,30,30,.85);
                 font-size: 11px;
                 cursor: pointer;
             }
 
+            #${CONFIG.panelId} .te-select:focus {
+                border-color: rgba(231,231,231,.45);
+            }
+
             #${CONFIG.panelId} .te-select option {
-                color: white;
-                background: #242430;
+                color: #E7E7E7;
+                background: #1E1E1E;
             }
 
             #${CONFIG.panelId} .te-details {
                 margin-bottom: 12px;
-                border: 1px solid rgba(255,255,255,.09);
-                border-radius: 10px;
-                background: rgba(255,255,255,.035);
+                border: 1px solid var(--te-border);
+                border-radius: 9px;
+                background: rgba(231,231,231,.035);
                 overflow: hidden;
             }
 
@@ -906,7 +923,7 @@
                 cursor: pointer;
                 font-size: 10px;
                 font-weight: 650;
-                color: #d5d2ee;
+                color: #E7E7E7;
                 list-style: none;
             }
 
@@ -915,7 +932,7 @@
             }
 
             #${CONFIG.panelId} .te-chevron {
-                color: #9991dc;
+                color: rgba(231,231,231,.65);
                 transition: transform .2s ease;
             }
 
@@ -925,7 +942,7 @@
 
             #${CONFIG.panelId} .te-detail-content {
                 padding: 0 12px 12px;
-                border-top: 1px solid rgba(255,255,255,.07);
+                border-top: 1px solid rgba(231,231,231,.09);
             }
 
             #${CONFIG.panelId} .te-field {
@@ -934,28 +951,25 @@
 
             #${CONFIG.panelId} .te-field > span {
                 display: block;
-                color: #777e96;
+                color: rgba(231,231,231,.48);
                 font-size: 9px;
                 margin-bottom: 5px;
             }
 
             #${CONFIG.panelId} .te-field strong {
                 display: block;
-                color: #e5e4f1;
+                color: #E7E7E7;
                 font-size: 10px;
                 font-weight: 550;
                 overflow-wrap: anywhere;
             }
 
-            #${CONFIG.panelId} .te-detail-type {
-                color: #b6aaff !important;
-            }
-
             #${CONFIG.panelId} .te-detail-url {
                 padding: 8px;
                 border-radius: 7px;
+                border: 1px solid rgba(231,231,231,.08);
                 background: rgba(0,0,0,.2);
-                color: #a6a5c5;
+                color: rgba(231,231,231,.75);
                 font-size: 9px;
                 line-height: 1.5;
                 overflow-wrap: anywhere;
@@ -970,15 +984,23 @@
             }
 
             #${CONFIG.panelId} .te-viewer {
-                background: rgba(5,150,105,.17);
-                border-color: rgba(16,185,129,.2);
-                color: #86efac;
+                color: #1E1E1E;
+                background: #E7E7E7;
+                border-color: #E7E7E7;
+            }
+
+            #${CONFIG.panelId} .te-viewer:hover:not(:disabled) {
+                background: #FFFFFF;
             }
 
             #${CONFIG.panelId} .te-download {
-                background: rgba(217,119,6,.15);
-                border-color: rgba(245,158,11,.2);
-                color: #fcd38d;
+                color: #E7E7E7;
+                background: rgba(231,231,231,.07);
+                border-color: rgba(231,231,231,.2);
+            }
+
+            #${CONFIG.panelId} .te-download:hover:not(:disabled) {
+                background: rgba(231,231,231,.15);
             }
 
             #${CONFIG.panelId} .te-status {
@@ -988,8 +1010,9 @@
                 margin-top: 13px;
                 padding: 10px;
                 border-radius: 8px;
-                background: rgba(255,255,255,.045);
-                color: #b9c3d4;
+                background: rgba(231,231,231,.045);
+                border: 1px solid rgba(231,231,231,.07);
+                color: #E7E7E7;
                 font-size: 10px;
                 line-height: 1.5;
                 overflow-wrap: anywhere;
@@ -1002,21 +1025,21 @@
                 flex-shrink: 0;
                 margin-top: 4px;
                 border-radius: 50%;
-                background: #9183ff;
-                box-shadow: 0 0 8px rgba(145,131,255,.6);
+                background: #E7E7E7;
+                box-shadow: 0 0 7px rgba(231,231,231,.45);
             }
 
             #${CONFIG.panelId} .te-footer {
                 margin-top: 13px;
                 text-align: center;
-                color: #656a7e;
+                color: rgba(231,231,231,.35);
                 font-size: 8px;
                 letter-spacing: 1.1px;
             }
 
             #${CONFIG.panelId} .te-footer span {
                 margin: 0 4px;
-                color: #9183ff;
+                color: #E7E7E7;
             }
 
             #${CONFIG.panelId}.te-minimized .te-content {
@@ -1048,7 +1071,6 @@
 
         btnViewer = panel.querySelector('.te-viewer');
         btnDownload = panel.querySelector('.te-download');
-        contentEl = panel.querySelector('.te-content');
 
         // ======================================
         // EVENT
