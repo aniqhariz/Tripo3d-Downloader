@@ -97,12 +97,6 @@ akses. Sebaiknya jangan sembarangan membagikan URL tersebut. Penjelasan
 keamanan ini berdasarkan source code yang ada di repository, bukan
 jaminan bahwa semua layanan atau file yang digunakan pasti aman.
 
-## Catatan penggunaan
-
-Gunakan script ini hanya untuk model yang memang boleh kamu akses dan
-unduh. Tetap perhatikan ketentuan layanan Tripo, hak cipta, dan lisensi
-aset yang digunakan.
-
 ## Menemukan bug atau punya ide?
 
 Kalau menemukan bug atau punya saran pengembangan, kamu bisa membuat
