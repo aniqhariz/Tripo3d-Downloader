@@ -1,121 +1,121 @@
 # Tripo 3D Extractor
 
-Userscript Tampermonkey untuk mendeteksi URL model **`.glb`** yang
-dimuat oleh halaman Tripo Studio, lalu membuka model melalui PlayCanvas
-Viewer atau mengunduhnya ke komputer.
+Userscript sederhana buat membantu mendeteksi model 3D berformat
+**`.glb`** yang dimuat di Tripo Studio. Kalau modelnya berhasil
+ditemukan, kamu bisa langsung membuka model lewat PlayCanvas Viewer atau
+mengunduh file GLB-nya.
 
-> **Catatan:** Proyek ini merupakan alat bantu lokal di browser. Script
-> tidak mengunggah file model ke server milik pembuatnya. Namun, fitur
-> PlayCanvas mengirim URL model ke layanan PlayCanvas saat digunakan.
+Project ini dibuat supaya proses mencari file model dari browser jadi
+lebih praktis. Jadi, nggak perlu bongkar Network tab secara manual
+setiap kali mau mencari URL model.
 
 ## Fitur
 
--   Mendeteksi URL `.glb` melalui:
+-   Mencari URL model `.glb` dari beberapa sumber:
     -   Fetch API
     -   XMLHttpRequest (XHR)
     -   Performance API
-    -   Data Nuxt dan script inline pada halaman
--   Mengelompokkan model berdasarkan jenis URL:
-    -   `PBR`
-    -   `TEXTURE`
-    -   `INPUT`
-    -   `OTHER`
--   Mengurutkan model dengan prioritas PBR.
--   Menampilkan daftar model yang berhasil ditemukan.
--   Membuka model melalui PlayCanvas Viewer.
--   Mengunduh file GLB.
--   Panel kontrol berbahasa Indonesia.
+    -   Data Nuxt dan script inline di halaman
+-   Menampilkan model yang berhasil ditemukan.
+-   Mengelompokkan model berdasarkan pola URL, seperti PBR, Texture,
+    Input, dan Other.
+-   Mengutamakan model PBR saat mengurutkan hasil.
+-   Membuka model di PlayCanvas Viewer.
+-   Mengunduh file GLB langsung dari panel.
+-   Tampilan panel dan pesan menggunakan Bahasa Indonesia.
 
-## Persyaratan
+## Yang dibutuhkan
 
--   Browser berbasis Chromium atau Firefox yang mendukung Tampermonkey.
+-   Browser yang mendukung ekstensi Tampermonkey.
 -   Ekstensi [Tampermonkey](https://www.tampermonkey.net/).
--   Akses ke [Tripo Studio](https://studio.tripo3d.ai/).
+-   Akun dan akses ke [Tripo Studio](https://studio.tripo3d.ai/).
 
-## Instalasi
+## Cara install
 
-1.  Pasang ekstensi Tampermonkey pada browser.
+1.  Install Tampermonkey di browser.
 2.  Buka Dashboard Tampermonkey.
-3.  Pilih **Create a new script**.
-4.  Salin kode userscript dari repositori ini ke editor.
+3.  Klik **Create a new script**.
+4.  Hapus kode bawaan editor, lalu tempel kode userscript dari
+    repository ini.
 5.  Simpan dengan `Ctrl + S`.
-6.  Buka atau muat ulang [Tripo Studio](https://studio.tripo3d.ai/).
+6.  Buka atau refresh halaman Tripo Studio.
 
-## Cara menggunakan
+## Cara pakai
 
-1.  Buka proyek atau model 3D di Tripo Studio.
-2.  Tunggu sampai model mulai dimuat.
-3.  Klik **Pindai Model 3D** pada panel Tripo 3D Extractor.
-4.  Jika model ditemukan, pilih model dari daftar yang tersedia.
-5.  Pilih tindakan:
-    -   **Buka di PlayCanvas** untuk membuka URL model melalui
-        PlayCanvas Viewer.
-    -   **Unduh Model GLB** untuk mengunduh file ke komputer.
+1.  Buka model atau project 3D di Tripo Studio.
+2.  Tunggu sampai model selesai atau mulai dimuat.
+3.  Klik tombol **Pindai Model 3D** di panel extractor.
+4.  Kalau URL model berhasil ditemukan, hasilnya akan muncul di daftar.
+5.  Pilih model yang ingin digunakan.
+6.  Klik salah satu tombol:
+    -   **Buka di PlayCanvas** untuk melihat model lewat PlayCanvas
+        Viewer.
+    -   **Unduh Model GLB** untuk menyimpan file ke komputer.
 
-## Cara kerja singkat
+## Sedikit penjelasan cara kerjanya
 
-Script memantau URL resource yang dimuat oleh halaman Tripo. URL yang
-cocok dengan ekstensi `.glb` disimpan sementara di memori halaman,
-kemudian ditampilkan pada panel extractor.
+Script ini memantau beberapa aktivitas pemuatan resource di halaman
+Tripo. Saat menemukan URL yang mengarah ke file `.glb`, URL tersebut
+akan disimpan sementara dan ditampilkan di panel.
 
-Model diurutkan berdasarkan pola nama URL yang dikenali. Klasifikasi ini
-hanya perkiraan berdasarkan nama/path URL, bukan pemeriksaan isi file
-GLB.
+Hasilnya diurutkan berdasarkan pola nama URL. Misalnya, URL yang
+mengandung `tripo_pbr_model` akan diprioritaskan sebagai model PBR.
 
-## Batasan
+Perlu diingat, pengelompokan ini berdasarkan pola URL saja. Script tidak
+membongkar atau memeriksa isi file GLB untuk menentukan jenis modelnya.
 
--   Script hanya mendeteksi URL GLB yang dapat diamati dari konteks
-    halaman utama.
--   Resource yang dimuat sepenuhnya melalui Web Worker, mekanisme
-    terenkripsi, atau alur internal lain mungkin tidak terdeteksi.
--   Download dapat gagal jika server membatasi akses lintas-origin
-    (CORS), membutuhkan autentikasi tertentu, atau URL sudah
-    kedaluwarsa.
--   Membuka model melalui PlayCanvas mengirim URL model ke layanan pihak
-    ketiga. URL tersebut mungkin berisi token akses atau parameter
-    sementara. Periksa URL sebelum menggunakannya.
--   Perubahan sistem internal Tripo dapat membuat sebagian metode
-    deteksi tidak lagi berfungsi.
+## Batasan yang perlu diketahui
+
+-   Script hanya bisa menangkap URL yang bisa diamati dari halaman utama
+    browser.
+-   Model yang dimuat lewat Worker, mekanisme terenkripsi, atau proses
+    internal tertentu mungkin tidak terdeteksi.
+-   Download bisa gagal kalau server membatasi CORS, membutuhkan
+    autentikasi khusus, atau URL model sudah kedaluwarsa.
+-   Sistem Tripo bisa berubah sewaktu-waktu. Kalau cara mereka memuat
+    model berubah, script mungkin perlu diperbarui.
+-   PlayCanvas Viewer membutuhkan URL model yang bisa diakses dari
+    layanannya.
 
 ## Keamanan dan privasi
 
--   Script tidak memiliki izin `GM_*` Tampermonkey dan tidak meminta
-    akses tambahan melalui metadata userscript.
+Beberapa hal yang perlu diketahui sebelum menggunakan script ini:
+
+-   Script tidak meminta permission tambahan dari Tampermonkey melalui
+    `GM_*`.
 -   Tidak ada kode yang secara sengaja mengirim cookie, password, atau
     data pribadi ke server pembuat script.
 -   Script membaca URL resource dan respons JSON dari halaman Tripo
-    untuk mencari tautan model.
--   URL model disimpan sementara di memori halaman selama tab aktif.
--   Saat menggunakan PlayCanvas Viewer, URL model diteruskan ke
+    untuk mencari URL model.
+-   URL model disimpan sementara di memori halaman selama tab masih
+    aktif.
+-   Saat tombol PlayCanvas digunakan, URL model akan dikirim ke layanan
     PlayCanvas.
--   Tetap tinjau source code sebelum memasang atau menjalankan
-    userscript dari sumber mana pun.
 
-**Penting:** Pemeriksaan keamanan di atas menjelaskan perilaku source
-code proyek ini, bukan jaminan bahwa situs Tripo, PlayCanvas, browser,
-atau file GLB yang diunduh bebas risiko.
+**Catatan:** URL model terkadang bisa memiliki token atau parameter
+akses. Sebaiknya jangan sembarangan membagikan URL tersebut. Penjelasan
+keamanan ini berdasarkan source code yang ada di repository, bukan
+jaminan bahwa semua layanan atau file yang digunakan pasti aman.
 
-## Hak penggunaan
+## Catatan penggunaan
 
-Gunakan alat ini hanya untuk model yang memang boleh Anda akses dan
-unduh. Patuhi ketentuan layanan Tripo, hak cipta, lisensi aset, dan hak
-pemilik model. Jangan gunakan untuk mengambil atau menyebarkan aset
-tanpa izin.
+Gunakan script ini hanya untuk model yang memang boleh kamu akses dan
+unduh. Tetap perhatikan ketentuan layanan Tripo, hak cipta, dan lisensi
+aset yang digunakan.
 
-## Kontribusi
+## Menemukan bug atau punya ide?
 
-Issue dan pull request dipersilakan. Sertakan informasi berikut saat
-melaporkan masalah:
+Kalau menemukan bug atau punya saran pengembangan, kamu bisa membuat
+Issue atau Pull Request di repository ini.
 
--   Browser dan versinya.
--   Versi Tampermonkey.
--   Langkah untuk mereproduksi masalah.
--   Pesan error dari Console browser, jika ada.
+Saat melaporkan masalah, sertakan: - Browser dan versinya. - Versi
+Tampermonkey. - Langkah untuk memunculkan masalah. - Pesan error dari
+Console browser jika ada.
 
-Jangan sertakan cookie, token akses, URL privat, atau informasi akun
-dalam laporan.
+Jangan ikut menyertakan cookie, token akses, URL privat, atau informasi
+akun.
 
 ## Lisensi
 
-Belum ada lisensi yang ditetapkan. Semua hak atas kode dan kontribusi
-tetap berada pada pemiliknya sampai lisensi ditambahkan ke repositori.
+Saat ini project ini belum memiliki lisensi open-source. Lisensi akan
+ditentukan kemudian.
