@@ -1,4 +1,3 @@
-
 // ==UserScript==
 // @name         Tripo 3D Extractor + Viewer ID
 // @namespace    http://tampermonkey.net/
