@@ -1,8 +1,9 @@
+
 // ==UserScript==
 // @name         Tripo 3D Extractor + Viewer ID
 // @namespace    http://tampermonkey.net/
-// @version      3.0
-// @description  Mendeteksi, membuka, dan mengunduh model GLB dari Tripo 3D
+// @version      4.0
+// @description  Extractor model GLB Tripo dengan UI glassmorphism
 // @match        https://studio.tripo3d.ai/*
 // @run-at       document-start
 // @grant        none
@@ -16,7 +17,7 @@
     // ==========================================
 
     const CONFIG = {
-        panelId: 'tripo-extractor-v3',
+        panelId: 'tripo-extractor-v4',
         maxTimingEntries: 20000,
         maxScriptSize: 5 * 1024 * 1024,
         playCanvasUrl: 'https://playcanvas.com/viewer?load='
@@ -32,17 +33,16 @@
         input: 1
     };
 
-    // ==========================================
-    // PENYIMPANAN MODEL
-    // ==========================================
-
     const models = new Map();
 
     let panel = null;
     let statusEl = null;
     let listEl = null;
+    let detailsEl = null;
     let btnViewer = null;
     let btnDownload = null;
+    let contentEl = null;
+    let minimized = false;
 
     const originalFetch = window.fetch;
     const originalXHROpen = XMLHttpRequest.prototype.open;
@@ -63,31 +63,21 @@
         try {
             const parsed = new URL(rawUrl, location.href);
 
-            // Hanya izinkan URL HTTPS
             if (parsed.protocol !== 'https:') return null;
 
             const path = parsed.pathname.toLowerCase();
 
-            // Harus berupa file GLB
             if (!path.endsWith('.glb')) return null;
-
-            // Abaikan point cloud
             if (path.includes('point_cloud')) return null;
 
-            if (path.includes('tripo_pbr_model')) {
-                return 'pbr';
-            }
+            if (path.includes('tripo_pbr_model')) return 'pbr';
 
             if (
                 path.includes('tripo_texture') ||
                 path.includes('tripo_model')
-            ) {
-                return 'texture';
-            }
+            ) return 'texture';
 
-            if (path.includes('tripo_input')) {
-                return 'input';
-            }
+            if (path.includes('tripo_input')) return 'input';
 
             return 'other';
 
@@ -96,20 +86,66 @@
         }
     }
 
+    function getFilename(url) {
+        try {
+            const filename = new URL(url).pathname.split('/').pop();
+            return decodeURIComponent(filename) || 'model_tripo.glb';
+        } catch {
+            return 'model_tripo.glb';
+        }
+    }
+
+    function getTypeName(type) {
+        const names = {
+            pbr: 'PBR MODEL',
+            texture: 'TEXTURE MODEL',
+            input: 'INPUT MODEL',
+            other: 'OTHER MODEL'
+        };
+
+        return names[type] || 'UNKNOWN';
+    }
+
+    function getSortedModels() {
+        return [...models.values()].sort((a, b) =>
+            RANK[b.kind] - RANK[a.kind] || b.time - a.time
+        );
+    }
+
+    function getCurrentModel() {
+        return models.get(listEl?.value) || getSortedModels()[0] || null;
+    }
+
+    function setStatus(message, type = 'normal') {
+        if (!statusEl) return;
+
+        statusEl.textContent = message;
+
+        const colors = {
+            normal: '#b9c3d4',
+            success: '#86efac',
+            error: '#fca5a5',
+            loading: '#c4b5fd'
+        };
+
+        statusEl.style.color = colors[type] || colors.normal;
+    }
+
+    // ==========================================
+    // PENANGKAPAN MODEL
+    // ==========================================
+
     function addModel(rawUrl, source) {
         if (!rawUrl) return;
 
-        const cleaned = cleanUrl(rawUrl);
-
-        let parsed;
+        let url;
 
         try {
-            parsed = new URL(cleaned, location.href);
+            url = new URL(cleanUrl(rawUrl), location.href).href;
         } catch {
             return;
         }
 
-        const url = parsed.href;
         const kind = classifyUrl(url);
 
         if (!kind || models.has(url)) return;
@@ -122,6 +158,11 @@
         });
 
         refreshUI();
+
+        setStatus(
+            `Model baru ditemukan: ${getFilename(url)}`,
+            'success'
+        );
     }
 
     function scanText(text, source) {
@@ -129,53 +170,8 @@
 
         const matches = text.match(MODEL_PATTERN);
 
-        if (!matches) return;
-
-        matches.forEach(url => {
-            addModel(url, source);
-        });
-    }
-
-    function getSortedModels() {
-        return [...models.values()].sort((a, b) => {
-            return (
-                RANK[b.kind] - RANK[a.kind] ||
-                b.time - a.time
-            );
-        });
-    }
-
-    function getBestModel() {
-        return getSortedModels()[0] || null;
-    }
-
-    function getCurrentUrl() {
-        if (listEl && listEl.value) {
-            return listEl.value;
-        }
-
-        const best = getBestModel();
-
-        return best ? best.url : null;
-    }
-
-    function getFilename(url) {
-        try {
-            const pathname = new URL(url).pathname;
-            const filename = pathname.split('/').pop();
-
-            return decodeURIComponent(filename) || 'model_tripo.glb';
-
-        } catch {
-            return 'model_tripo.glb';
-        }
-    }
-
-    function setStatus(message) {
-        if (statusEl) {
-            // textContent mencegah URL atau teks asing
-            // diproses sebagai HTML.
-            statusEl.textContent = message;
+        if (matches) {
+            matches.forEach(url => addModel(url, source));
         }
     }
 
@@ -192,59 +188,44 @@
             list.getEntries().forEach(entry => {
                 addModel(entry.name, 'Performance API');
             });
-
         }).observe({
             type: 'resource',
             buffered: true
         });
 
     } catch (error) {
-        console.warn('[Tripo Extractor] Performance API:', error);
+        console.warn('[Tripo Extractor]', error);
     }
 
     // ==========================================
-    // 2. FETCH INTERCEPTOR
+    // 2. FETCH
     // ==========================================
 
     window.fetch = function (input, init) {
         let requestUrl = '';
 
         try {
-            requestUrl =
-                typeof input === 'string'
-                    ? input
-                    : input.url;
+            requestUrl = typeof input === 'string'
+                ? input
+                : input?.url || String(input);
 
             addModel(requestUrl, 'Fetch');
-
-        } catch (error) {
-            // Abaikan request yang tidak bisa dibaca.
-        }
+        } catch {}
 
         const responsePromise = originalFetch.apply(this, arguments);
 
-        // Periksa respons JSON dari API Tripo.
         if (requestUrl.includes('tripo3d.ai')) {
-
             responsePromise.then(response => {
                 try {
                     const contentType =
                         response.headers.get('content-type') || '';
 
                     if (contentType.includes('json')) {
-
-                        response.clone()
-                            .text()
-                            .then(text => {
-                                scanText(text, 'API Tripo');
-                            })
-                            .catch(() => {});
+                        response.clone().text().then(text => {
+                            scanText(text, 'API Tripo');
+                        }).catch(() => {});
                     }
-
-                } catch (error) {
-                    // Tidak mengganggu request utama.
-                }
-
+                } catch {}
             }).catch(() => {});
         }
 
@@ -252,19 +233,18 @@
     };
 
     // ==========================================
-    // 3. XMLHTTPREQUEST INTERCEPTOR
+    // 3. XMLHTTPREQUEST
     // ==========================================
 
     XMLHttpRequest.prototype.open = function (method, url) {
-
         try {
-            addModel(String(url), 'XMLHttpRequest');
+            const requestUrl = String(url);
+
+            addModel(requestUrl, 'XMLHttpRequest');
 
             this.addEventListener('load', () => {
                 try {
-                    if (!String(url).includes('tripo3d.ai')) {
-                        return;
-                    }
+                    if (!requestUrl.includes('tripo3d.ai')) return;
 
                     let responseText = '';
 
@@ -273,21 +253,16 @@
                         this.responseType === 'text'
                     ) {
                         responseText = this.responseText;
-
                     } else if (this.responseType === 'json') {
                         responseText = JSON.stringify(this.response);
                     }
 
                     scanText(responseText, 'API XHR');
 
-                } catch (error) {
-                    // Abaikan respons yang tidak bisa dibaca.
-                }
+                } catch {}
             });
 
-        } catch (error) {
-            // Jangan mengganggu XHR utama.
-        }
+        } catch {}
 
         return originalXHROpen.apply(this, arguments);
     };
@@ -297,53 +272,44 @@
     // ==========================================
 
     function scanPage() {
-        let totalBefore = models.size;
+        const before = models.size;
 
-        // Data SSR Nuxt
         const nuxt = document.getElementById('__NUXT_DATA__');
 
         if (nuxt) {
             scanText(nuxt.textContent, 'Nuxt');
         }
 
-        // Resource Timing
         try {
-            performance.getEntriesByType('resource')
-                .forEach(entry => {
-                    addModel(entry.name, 'Performance Scan');
-                });
-        } catch (error) {}
-
-        // Script inline
-        document.querySelectorAll('script:not([src])')
-            .forEach(script => {
-
-                const content = script.textContent;
-
-                if (
-                    content &&
-                    content.length < CONFIG.maxScriptSize &&
-                    content.includes('.glb')
-                ) {
-                    scanText(content, 'Script Inline');
-                }
+            performance.getEntriesByType('resource').forEach(entry => {
+                addModel(entry.name, 'Performance Scan');
             });
+        } catch {}
 
-        const totalFound = models.size - totalBefore;
+        document.querySelectorAll('script:not([src])').forEach(script => {
+            const content = script.textContent;
 
-        if (totalFound > 0) {
-            setStatus(
-                `Berhasil menemukan ${totalFound} model GLB baru.`
-            );
+            if (
+                content &&
+                content.length < CONFIG.maxScriptSize &&
+                content.includes('.glb')
+            ) {
+                scanText(content, 'Script Inline');
+            }
+        });
 
+        const found = models.size - before;
+
+        if (found > 0) {
+            setStatus(`${found} model baru berhasil ditemukan.`, 'success');
         } else if (models.size === 0) {
             setStatus(
-                'Belum ada model GLB ditemukan. Buka model di Tripo, lalu coba pindai kembali.'
+                'Belum ada model ditemukan. Buka model 3D lalu pindai kembali.'
             );
-
         } else {
             setStatus(
-                `Pemindaian selesai. Total ${models.size} model ditemukan.`
+                `Pemindaian selesai. Total ${models.size} model ditemukan.`,
+                'success'
             );
         }
 
@@ -351,48 +317,124 @@
     }
 
     // ==========================================
-    // 5. MEMBUKA PLAYCANVAS
+    // 5. DETAIL MODEL
+    // ==========================================
+
+    function updateDetails() {
+        const model = getCurrentModel();
+
+        if (!model) {
+            detailsEl.open = false;
+            detailsEl.style.display = 'none';
+            return;
+        }
+
+        detailsEl.style.display = 'block';
+
+        detailsEl.querySelector('.te-detail-name').textContent =
+            getFilename(model.url);
+
+        detailsEl.querySelector('.te-detail-type').textContent =
+            getTypeName(model.kind);
+
+        detailsEl.querySelector('.te-detail-source').textContent =
+            model.source;
+
+        detailsEl.querySelector('.te-detail-time').textContent =
+            new Date(model.time).toLocaleString('id-ID');
+
+        detailsEl.querySelector('.te-detail-url').textContent =
+            model.url;
+    }
+
+    // ==========================================
+    // 6. UPDATE DAFTAR MODEL
+    // ==========================================
+
+    function refreshUI() {
+        if (!panel || !listEl) return;
+
+        const all = getSortedModels();
+        const previous = listEl.value;
+
+        listEl.replaceChildren();
+
+        all.forEach((model, index) => {
+            const option = document.createElement('option');
+
+            option.value = model.url;
+            option.textContent =
+                `${index + 1}. ${getFilename(model.url)}`;
+
+            listEl.appendChild(option);
+        });
+
+        if (models.has(previous)) {
+            listEl.value = previous;
+        }
+
+        const hasModels = all.length > 0;
+
+        listEl.disabled = !hasModels;
+        btnViewer.disabled = !hasModels;
+        btnDownload.disabled = !hasModels;
+
+        const countEl = panel.querySelector('.te-count');
+        countEl.textContent = all.length;
+
+        const emptyEl = panel.querySelector('.te-empty');
+        emptyEl.style.display = hasModels ? 'none' : 'block';
+
+        listEl.style.display = hasModels ? 'block' : 'none';
+
+        btnViewer.style.display = hasModels ? 'block' : 'none';
+        btnDownload.style.display = hasModels ? 'block' : 'none';
+
+        updateDetails();
+    }
+
+    // ==========================================
+    // 7. PLAYCANVAS
     // ==========================================
 
     function openViewer() {
-        const url = getCurrentUrl();
+        const model = getCurrentModel();
 
-        if (!url) return;
+        if (!model) return;
 
         const viewerUrl =
-            CONFIG.playCanvasUrl + encodeURIComponent(url);
+            CONFIG.playCanvasUrl + encodeURIComponent(model.url);
 
-        window.open(
+        const opened = window.open(
             viewerUrl,
             '_blank',
             'noopener,noreferrer'
         );
 
         setStatus(
-            'Membuka PlayCanvas. URL model dikirim ke layanan PlayCanvas.'
+            opened
+                ? 'Membuka PlayCanvas. URL model dikirim ke layanan tersebut.'
+                : 'Browser memblokir pop-up. Izinkan pop-up untuk menggunakan Viewer.',
+            opened ? 'success' : 'error'
         );
     }
 
     // ==========================================
-    // 6. MENGUNDUH MODEL GLB
+    // 8. DOWNLOAD MODEL
     // ==========================================
 
     async function downloadModel() {
-        const url = getCurrentUrl();
+        const model = getCurrentModel();
 
-        if (!url) {
-            setStatus('Tidak ada model yang dipilih.');
-            return;
-        }
+        if (!model) return;
 
         btnDownload.disabled = true;
         btnDownload.textContent = 'Mengunduh...';
 
-        setStatus('Sedang mengunduh model GLB...');
+        setStatus('Sedang mengunduh model GLB...', 'loading');
 
         try {
-            // Menggunakan fetch asli agar tidak terkena interceptor.
-            const response = await originalFetch(url);
+            const response = await originalFetch(model.url);
 
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);
@@ -405,101 +447,120 @@
             }
 
             const objectUrl = URL.createObjectURL(blob);
-
             const anchor = document.createElement('a');
 
             anchor.href = objectUrl;
-            anchor.download = getFilename(url);
+            anchor.download = getFilename(model.url);
 
             document.body.appendChild(anchor);
             anchor.click();
             anchor.remove();
 
-            setTimeout(() => {
-                URL.revokeObjectURL(objectUrl);
-            }, 5000);
-
-            const sizeMB = (blob.size / 1048576).toFixed(2);
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
 
             setStatus(
-                `Download berhasil! Ukuran file: ${sizeMB} MB.`
+                `Download berhasil! ${(blob.size / 1048576).toFixed(2)} MB`,
+                'success'
             );
 
         } catch (error) {
-
             setStatus(
-                `Download gagal: ${error.message}. Mencoba membuka URL langsung.`
+                `Download gagal: ${error.message}. Mencoba membuka URL langsung.`,
+                'error'
             );
 
-            // Fallback jika server tidak mengizinkan CORS.
             window.open(
-                url,
+                model.url,
                 '_blank',
                 'noopener,noreferrer'
             );
 
         } finally {
             btnDownload.disabled = false;
-            btnDownload.textContent = 'Unduh Model GLB';
+            btnDownload.textContent = 'Unduh GLB';
         }
     }
 
     // ==========================================
-    // 7. MEMPERBARUI DAFTAR MODEL
+    // 9. DRAGGABLE PANEL
     // ==========================================
 
-    function refreshUI() {
-        if (!panel || !statusEl) return;
+    function enableDragging() {
+        const header = panel.querySelector('.te-header');
 
-        const allModels = getSortedModels();
+        let dragging = false;
+        let startX = 0;
+        let startY = 0;
+        let startLeft = 0;
+        let startTop = 0;
 
-        if (!allModels.length) {
-            listEl.style.display = 'none';
-            btnViewer.style.display = 'none';
-            btnDownload.style.display = 'none';
+        header.addEventListener('pointerdown', event => {
+            if (event.target.closest('button')) return;
+            if (event.button !== 0) return;
 
-            return;
-        }
+            const rect = panel.getBoundingClientRect();
 
-        const previousValue = listEl.value;
+            dragging = true;
 
-        listEl.replaceChildren();
+            startX = event.clientX;
+            startY = event.clientY;
+            startLeft = rect.left;
+            startTop = rect.top;
 
-        allModels.forEach(model => {
-            const option = document.createElement('option');
+            panel.style.left = `${rect.left}px`;
+            panel.style.top = `${rect.top}px`;
+            panel.style.right = 'auto';
+            panel.style.bottom = 'auto';
 
-            const filename = getFilename(model.url);
+            header.setPointerCapture(event.pointerId);
 
-            option.value = model.url;
-            option.textContent =
-                `[${model.kind.toUpperCase()}] ${filename}`;
-
-            listEl.appendChild(option);
+            event.preventDefault();
         });
 
-        if (models.has(previousValue)) {
-            listEl.value = previousValue;
+        header.addEventListener('pointermove', event => {
+            if (!dragging) return;
+
+            const maxLeft = window.innerWidth - panel.offsetWidth;
+            const maxTop = window.innerHeight - panel.offsetHeight;
+
+            const left = Math.max(
+                0,
+                Math.min(maxLeft, startLeft + event.clientX - startX)
+            );
+
+            const top = Math.max(
+                0,
+                Math.min(maxTop, startTop + event.clientY - startY)
+            );
+
+            panel.style.left = `${left}px`;
+            panel.style.top = `${top}px`;
+        });
+
+        function stopDragging() {
+            dragging = false;
         }
 
-        listEl.style.display =
-            allModels.length > 1 ? 'block' : 'none';
+        header.addEventListener('pointerup', stopDragging);
+        header.addEventListener('pointercancel', stopDragging);
 
-        btnViewer.style.display = 'block';
-        btnDownload.style.display = 'block';
+        window.addEventListener('resize', () => {
+            const rect = panel.getBoundingClientRect();
 
-        const current =
-            models.get(listEl.value) || allModels[0];
+            panel.style.left = `${
+                Math.max(0, Math.min(rect.left,
+                    window.innerWidth - panel.offsetWidth))
+            }px`;
 
-        setStatus(
-            `${allModels.length} model ditemukan.\n` +
-            `Jenis: ${current.kind.toUpperCase()}\n` +
-            `Sumber: ${current.source}\n` +
-            `URL: ${current.url}`
-        );
+            panel.style.top = `${
+                Math.max(0, Math.min(rect.top,
+                    window.innerHeight - panel.offsetHeight))
+            }px`;
+        });
     }
 
     // ==========================================
-    // 8. MEMBANGUN PANEL
+    // 10. MEMBANGUN UI
     // ==========================================
 
     function buildUI() {
@@ -510,139 +571,520 @@
         panel = document.createElement('div');
         panel.id = CONFIG.panelId;
 
-        panel.style.cssText = `
-            position: fixed;
-            bottom: 20px;
-            right: 20px;
-            z-index: 2147483647;
-            width: 300px;
-            padding: 15px;
-            box-sizing: border-box;
-            background: #141418;
-            color: #ffffff;
-            border: 1px solid #34343e;
-            border-radius: 12px;
-            box-shadow: 0 6px 24px rgba(0,0,0,.55);
-            font: 13px Arial, sans-serif;
-        `;
-
-        // HTML di bawah hanya berisi markup statis.
         panel.innerHTML = `
-            <div style="
-                font-size:15px;
-                font-weight:bold;
-                margin-bottom:12px;
-            ">
-                Tripo 3D Extractor
-                <span style="color:#818cf8">v3</span>
+            <div class="te-header">
+                <div class="te-brand">
+                    <div class="te-logo">T</div>
+
+                    <div>
+                        <div class="te-title">Tripo Extractor</div>
+                        <div class="te-subtitle">3D MODEL TOOLKIT</div>
+                    </div>
+                </div>
+
+                <div class="te-header-actions">
+                    <span class="te-version">V4.0</span>
+                    <button class="te-minimize" title="Minimalkan">−</button>
+                </div>
             </div>
 
-            <button id="t-scan" style="
-                width:100%;
-                padding:10px;
-                margin-bottom:8px;
-                background:#4f46e5;
-                color:white;
-                border:0;
-                border-radius:7px;
-                cursor:pointer;
-                font-weight:bold;
-            ">
-                Pindai Model 3D
-            </button>
+            <div class="te-content">
 
-            <select id="t-list" style="
-                width:100%;
-                padding:8px;
-                margin-bottom:8px;
-                background:#22222c;
-                color:white;
-                border:1px solid #444;
-                border-radius:6px;
-                display:none;
-            "></select>
+                <div class="te-section-label">
+                    MODEL LIBRARY
+                    <span class="te-count">0</span>
+                </div>
 
-            <button id="t-viewer" style="
-                width:100%;
-                padding:10px;
-                margin-bottom:8px;
-                background:#059669;
-                color:white;
-                border:0;
-                border-radius:7px;
-                cursor:pointer;
-                font-weight:bold;
-                display:none;
-            ">
-                Buka di PlayCanvas
-            </button>
+                <div class="te-empty">
+                    <div class="te-empty-icon">◇</div>
+                    <div>Belum ada model ditemukan</div>
+                    <small>Buka model 3D dan mulai pemindaian.</small>
+                </div>
 
-            <button id="t-download" style="
-                width:100%;
-                padding:10px;
-                background:#d97706;
-                color:white;
-                border:0;
-                border-radius:7px;
-                cursor:pointer;
-                font-weight:bold;
-                display:none;
-            ">
-                Unduh Model GLB
-            </button>
+                <button class="te-button te-scan">
+                    <span>⌕</span> Pindai Model 3D
+                </button>
 
-            <div id="t-status" style="
-                margin-top:12px;
-                padding:9px;
-                background:#20202a;
-                border-radius:6px;
-                color:#cbd5e1;
-                font-size:11px;
-                line-height:1.6;
-                overflow-wrap:anywhere;
-                white-space:pre-wrap;
-            ">
-                Buka model 3D di Tripo, lalu tekan tombol pindai.
-            </div>
+                <select class="te-select" style="display:none"></select>
 
-            <div style="
-                margin-top:9px;
-                color:#777;
-                font-size:10px;
-                text-align:center;
-            ">
-                Tripo 3D Extractor · Lokal
+                <details class="te-details" style="display:none">
+                    <summary>
+                        <span>Detail Model</span>
+                        <span class="te-chevron">⌄</span>
+                    </summary>
+
+                    <div class="te-detail-content">
+
+                        <div class="te-field">
+                            <span>Nama File</span>
+                            <strong class="te-detail-name"></strong>
+                        </div>
+
+                        <div class="te-field">
+                            <span>Jenis Model</span>
+                            <strong class="te-detail-type"></strong>
+                        </div>
+
+                        <div class="te-field">
+                            <span>Sumber</span>
+                            <strong class="te-detail-source"></strong>
+                        </div>
+
+                        <div class="te-field">
+                            <span>Waktu Ditemukan</span>
+                            <strong class="te-detail-time"></strong>
+                        </div>
+
+                        <div class="te-field te-url-field">
+                            <span>URL Model</span>
+                            <div class="te-detail-url"></div>
+                        </div>
+
+                    </div>
+                </details>
+
+                <div class="te-actions">
+                    <button class="te-button te-viewer">
+                        Buka Viewer
+                    </button>
+
+                    <button class="te-button te-download">
+                        Unduh GLB
+                    </button>
+                </div>
+
+                <div class="te-status">
+                    <span class="te-status-dot"></span>
+                    <span class="te-status-text">
+                        Menunggu pemindaian...
+                    </span>
+                </div>
+
+                <div class="te-footer">
+                    TRIPO 3D EXTRACTOR <span>•</span> LOCAL TOOL
+                </div>
+
             </div>
         `;
 
+        // ======================================
+        // STYLE
+        // ======================================
+
+        const style = document.createElement('style');
+
+        style.textContent = `
+            #${CONFIG.panelId} {
+                position: fixed;
+                right: 24px;
+                bottom: 24px;
+                width: 340px;
+                max-width: calc(100vw - 28px);
+                z-index: 2147483647;
+
+                color: #f4f4f8;
+                background: rgba(20, 21, 29, 0.78);
+
+                border: 1px solid rgba(255,255,255,0.13);
+                border-radius: 18px;
+
+                box-shadow:
+                    0 20px 60px rgba(0,0,0,0.35),
+                    inset 0 1px 0 rgba(255,255,255,0.07);
+
+                backdrop-filter: blur(24px) saturate(150%);
+                -webkit-backdrop-filter: blur(24px) saturate(150%);
+
+                font-family: Inter, -apple-system, BlinkMacSystemFont,
+                    "Segoe UI", sans-serif;
+
+                overflow: hidden;
+                user-select: none;
+                box-sizing: border-box;
+            }
+
+            #${CONFIG.panelId} *,
+            #${CONFIG.panelId} *::before,
+            #${CONFIG.panelId} *::after {
+                box-sizing: border-box;
+            }
+
+            #${CONFIG.panelId} .te-header {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                padding: 15px 16px;
+                cursor: grab;
+                border-bottom: 1px solid rgba(255,255,255,0.08);
+                touch-action: none;
+            }
+
+            #${CONFIG.panelId} .te-header:active {
+                cursor: grabbing;
+            }
+
+            #${CONFIG.panelId} .te-brand {
+                display: flex;
+                align-items: center;
+                gap: 11px;
+            }
+
+            #${CONFIG.panelId} .te-logo {
+                width: 36px;
+                height: 36px;
+                border-radius: 11px;
+
+                display: grid;
+                place-items: center;
+
+                font-size: 18px;
+                font-weight: 800;
+                color: white;
+
+                background: linear-gradient(135deg,#8b7cff,#6252dc);
+                box-shadow: 0 4px 15px rgba(110,90,255,.3);
+            }
+
+            #${CONFIG.panelId} .te-title {
+                font-size: 13px;
+                font-weight: 700;
+                letter-spacing: .1px;
+            }
+
+            #${CONFIG.panelId} .te-subtitle {
+                margin-top: 3px;
+                font-size: 9px;
+                letter-spacing: 1.4px;
+                color: #888da4;
+            }
+
+            #${CONFIG.panelId} .te-header-actions {
+                display: flex;
+                align-items: center;
+                gap: 9px;
+            }
+
+            #${CONFIG.panelId} .te-version {
+                font-size: 9px;
+                color: #aaa2ff;
+                background: rgba(139,124,255,.13);
+                padding: 5px 7px;
+                border-radius: 6px;
+            }
+
+            #${CONFIG.panelId} button {
+                font-family: inherit;
+                cursor: pointer;
+                transition: .2s ease;
+            }
+
+            #${CONFIG.panelId} button:disabled {
+                opacity: .4;
+                cursor: not-allowed;
+            }
+
+            #${CONFIG.panelId} .te-minimize {
+                width: 27px;
+                height: 27px;
+                border-radius: 8px;
+                color: #ddd;
+                background: rgba(255,255,255,.08);
+                border: 1px solid rgba(255,255,255,.08);
+                font-size: 17px;
+            }
+
+            #${CONFIG.panelId} .te-minimize:hover {
+                background: rgba(255,255,255,.17);
+            }
+
+            #${CONFIG.panelId} .te-content {
+                padding: 16px;
+            }
+
+            #${CONFIG.panelId} .te-section-label {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 12px;
+
+                font-size: 9px;
+                letter-spacing: 1.4px;
+                font-weight: 700;
+                color: #9295aa;
+            }
+
+            #${CONFIG.panelId} .te-count {
+                padding: 4px 8px;
+                border-radius: 20px;
+                color: #c4b5fd;
+                background: rgba(139,124,255,.15);
+                font-size: 10px;
+            }
+
+            #${CONFIG.panelId} .te-empty {
+                padding: 20px 10px;
+                text-align: center;
+                border: 1px dashed rgba(255,255,255,.13);
+                border-radius: 12px;
+                color: #c2c3d0;
+                font-size: 11px;
+                margin-bottom: 12px;
+            }
+
+            #${CONFIG.panelId} .te-empty-icon {
+                font-size: 25px;
+                color: #9183ff;
+                margin-bottom: 7px;
+            }
+
+            #${CONFIG.panelId} .te-empty small {
+                display: block;
+                color: #777c91;
+                margin-top: 6px;
+                font-size: 10px;
+            }
+
+            #${CONFIG.panelId} .te-button {
+                width: 100%;
+                border: 1px solid rgba(255,255,255,.09);
+                border-radius: 10px;
+                padding: 11px;
+                font-size: 11px;
+                font-weight: 650;
+                color: white;
+                background: rgba(255,255,255,.07);
+            }
+
+            #${CONFIG.panelId} .te-button:hover:not(:disabled) {
+                filter: brightness(1.2);
+                transform: translateY(-1px);
+            }
+
+            #${CONFIG.panelId} .te-scan {
+                background: linear-gradient(110deg,#7463ee,#6554d5);
+                border-color: rgba(255,255,255,.13);
+                box-shadow: 0 5px 17px rgba(105,84,220,.2);
+                margin-bottom: 12px;
+            }
+
+            #${CONFIG.panelId} .te-scan span {
+                margin-right: 6px;
+                font-size: 15px;
+            }
+
+            #${CONFIG.panelId} .te-select {
+                width: 100%;
+                padding: 11px;
+                margin-bottom: 10px;
+                border: 1px solid rgba(255,255,255,.12);
+                border-radius: 9px;
+                outline: none;
+                color: #f3f2ff;
+                background: rgba(255,255,255,.07);
+                font-size: 11px;
+                cursor: pointer;
+            }
+
+            #${CONFIG.panelId} .te-select option {
+                color: white;
+                background: #242430;
+            }
+
+            #${CONFIG.panelId} .te-details {
+                margin-bottom: 12px;
+                border: 1px solid rgba(255,255,255,.09);
+                border-radius: 10px;
+                background: rgba(255,255,255,.035);
+                overflow: hidden;
+            }
+
+            #${CONFIG.panelId} .te-details summary {
+                padding: 11px 12px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                cursor: pointer;
+                font-size: 10px;
+                font-weight: 650;
+                color: #d5d2ee;
+                list-style: none;
+            }
+
+            #${CONFIG.panelId} .te-details summary::-webkit-details-marker {
+                display: none;
+            }
+
+            #${CONFIG.panelId} .te-chevron {
+                color: #9991dc;
+                transition: transform .2s ease;
+            }
+
+            #${CONFIG.panelId} .te-details[open] .te-chevron {
+                transform: rotate(180deg);
+            }
+
+            #${CONFIG.panelId} .te-detail-content {
+                padding: 0 12px 12px;
+                border-top: 1px solid rgba(255,255,255,.07);
+            }
+
+            #${CONFIG.panelId} .te-field {
+                padding-top: 10px;
+            }
+
+            #${CONFIG.panelId} .te-field > span {
+                display: block;
+                color: #777e96;
+                font-size: 9px;
+                margin-bottom: 5px;
+            }
+
+            #${CONFIG.panelId} .te-field strong {
+                display: block;
+                color: #e5e4f1;
+                font-size: 10px;
+                font-weight: 550;
+                overflow-wrap: anywhere;
+            }
+
+            #${CONFIG.panelId} .te-detail-type {
+                color: #b6aaff !important;
+            }
+
+            #${CONFIG.panelId} .te-detail-url {
+                padding: 8px;
+                border-radius: 7px;
+                background: rgba(0,0,0,.2);
+                color: #a6a5c5;
+                font-size: 9px;
+                line-height: 1.5;
+                overflow-wrap: anywhere;
+                user-select: text;
+                max-height: 90px;
+                overflow-y: auto;
+            }
+
+            #${CONFIG.panelId} .te-actions {
+                display: flex;
+                gap: 8px;
+            }
+
+            #${CONFIG.panelId} .te-viewer {
+                background: rgba(5,150,105,.17);
+                border-color: rgba(16,185,129,.2);
+                color: #86efac;
+            }
+
+            #${CONFIG.panelId} .te-download {
+                background: rgba(217,119,6,.15);
+                border-color: rgba(245,158,11,.2);
+                color: #fcd38d;
+            }
+
+            #${CONFIG.panelId} .te-status {
+                display: flex;
+                align-items: flex-start;
+                gap: 8px;
+                margin-top: 13px;
+                padding: 10px;
+                border-radius: 8px;
+                background: rgba(255,255,255,.045);
+                color: #b9c3d4;
+                font-size: 10px;
+                line-height: 1.5;
+                overflow-wrap: anywhere;
+                user-select: text;
+            }
+
+            #${CONFIG.panelId} .te-status-dot {
+                width: 6px;
+                height: 6px;
+                flex-shrink: 0;
+                margin-top: 4px;
+                border-radius: 50%;
+                background: #9183ff;
+                box-shadow: 0 0 8px rgba(145,131,255,.6);
+            }
+
+            #${CONFIG.panelId} .te-footer {
+                margin-top: 13px;
+                text-align: center;
+                color: #656a7e;
+                font-size: 8px;
+                letter-spacing: 1.1px;
+            }
+
+            #${CONFIG.panelId} .te-footer span {
+                margin: 0 4px;
+                color: #9183ff;
+            }
+
+            #${CONFIG.panelId}.te-minimized .te-content {
+                display: none;
+            }
+
+            #${CONFIG.panelId}.te-minimized .te-header {
+                border-bottom: 0;
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                #${CONFIG.panelId} button,
+                #${CONFIG.panelId} .te-chevron {
+                    transition: none;
+                }
+            }
+        `;
+
+        document.head?.appendChild(style);
         document.body.appendChild(panel);
 
-        statusEl = panel.querySelector('#t-status');
-        listEl = panel.querySelector('#t-list');
+        // ======================================
+        // REFERENSI ELEMEN
+        // ======================================
 
-        btnViewer = panel.querySelector('#t-viewer');
-        btnDownload = panel.querySelector('#t-download');
+        statusEl = panel.querySelector('.te-status-text');
+        listEl = panel.querySelector('.te-select');
+        detailsEl = panel.querySelector('.te-details');
 
-        panel.querySelector('#t-scan').addEventListener(
+        btnViewer = panel.querySelector('.te-viewer');
+        btnDownload = panel.querySelector('.te-download');
+        contentEl = panel.querySelector('.te-content');
+
+        // ======================================
+        // EVENT
+        // ======================================
+
+        panel.querySelector('.te-scan').addEventListener(
             'click',
             scanPage
         );
 
-        btnViewer.addEventListener(
+        listEl.addEventListener('change', updateDetails);
+
+        btnViewer.addEventListener('click', openViewer);
+        btnDownload.addEventListener('click', downloadModel);
+
+        panel.querySelector('.te-minimize').addEventListener(
             'click',
-            openViewer
+            () => {
+                minimized = !minimized;
+
+                panel.classList.toggle('te-minimized', minimized);
+
+                panel.querySelector('.te-minimize').textContent =
+                    minimized ? '+' : '−';
+
+                panel.querySelector('.te-minimize').title =
+                    minimized ? 'Buka panel' : 'Minimalkan';
+            }
         );
 
-        btnDownload.addEventListener(
-            'click',
-            downloadModel
-        );
-
+        enableDragging();
         refreshUI();
     }
 
     // ==========================================
-    // 9. MENJAGA PANEL TETAP ADA
+    // 11. INISIALISASI
     // ==========================================
 
     function initializeUI() {
@@ -650,8 +1092,6 @@
 
         buildUI();
 
-        // Amati perubahan elemen langsung di body.
-        // Tidak perlu menjalankan setInterval terus-menerus.
         const observer = new MutationObserver(() => {
             if (!document.getElementById(CONFIG.panelId)) {
                 buildUI();
@@ -665,17 +1105,12 @@
         scanPage();
     }
 
-    // ==========================================
-    // 10. INISIALISASI
-    // ==========================================
-
     if (document.readyState === 'loading') {
         document.addEventListener(
             'DOMContentLoaded',
             initializeUI,
             { once: true }
         );
-
     } else {
         initializeUI();
     }
